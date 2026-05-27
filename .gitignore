@@ -26,3 +26,4 @@ data/watermarks.json
 Thumbs.db
 ~.xlsx
 *.db
+.coverage
