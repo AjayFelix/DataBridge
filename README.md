@@ -4,6 +4,8 @@
 
 A clean, modular, MCA-ready data migration tool with Pandas transformations, Parquet staging, primary-key deduplication, watermark-based incremental extraction, a Streamlit dashboard, and a live OLTP vs OLAP query benchmarker.
 
+Built by Ajay Felix — portfolio: https://ajayfelix.dev
+
 ---
 
 ## 🏗️ Architecture
