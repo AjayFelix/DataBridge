@@ -1,0 +1,20 @@
+/* The bridge: cables from the source tables to the target columns, colored by rule. */
+.bridge { overflow-x: auto; margin: 0 0 .5rem; }
+.bridge svg { display: block; width: 100%; min-width: 44rem; height: auto; font-family: "IBM Plex Sans", sans-serif; }
+.bridge text { fill: var(--ink); font-size: 16px; }
+.bridge .pier text { text-anchor: end; font: 600 21px "IBM Plex Sans Condensed", sans-serif; }
+.bridge .pier rect { fill: var(--ink); }
+.bridge .tag { text-anchor: end; fill: var(--muted); font-size: 14px; }
+.bridge .value { text-anchor: end; fill: var(--muted); font: 14px "IBM Plex Mono", monospace; }
+.bridge .cable { --wire: var(--wire-sql); transition: opacity .15s; }
+.bridge .key { --wire: var(--wire-key); } .bridge .direct { --wire: var(--wire-direct); }
+.bridge .fixed { --wire: var(--wire-fixed); }
+.bridge .hit { fill: transparent; }
+.bridge path { fill: none; stroke: var(--wire); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; }
+.bridge circle { fill: var(--wire); }
+.bridge svg:has(.cable:hover) .cable:not(:hover) { opacity: .18; }
+.bridge .cable:hover path { stroke-width: 5; }
+@media (prefers-reduced-motion: no-preference) {
+  .bridge path { animation: span .9s cubic-bezier(.3, .7, .2, 1) both; }
+  @keyframes span { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+}

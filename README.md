@@ -1,249 +1,180 @@
-# 🌉 DataBridge
+# DataBridge
 
-**PostgreSQL (OLTP) → DuckDB (OLAP) ETL Pipeline**
+[![CI](https://github.com/AjayFelix/DataBridge/actions/workflows/ci.yml/badge.svg)](https://github.com/AjayFelix/DataBridge/actions/workflows/ci.yml)
 
-A clean, modular, MCA-ready data migration tool with Pandas transformations, Parquet staging, primary-key deduplication, watermark-based incremental extraction, a Streamlit dashboard, and a live OLTP vs OLAP query benchmarker.
+DataBridge migrates a PostgreSQL database to DuckDB by following an **Excel
+mapping sheet**. The sheet says where each target column comes from and which rule
+applies. Change the sheet, and the next run changes the result, with no change to
+the code.
 
-Built by Ajay Felix — portfolio: https://ajayfelix.dev
+![The Columns sheet: each row maps one target column with a Key, Direct, Fixed or SQL rule](docs/sheet-columns.png)
 
----
+It is also **idempotent**: running it twice gives the same result as running it
+once.
 
-## 🏗️ Architecture
+Built by [Ajay Felix](https://ajayfelix.dev).
+
+## The mapping sheet
+
+Simple columns use a keyword. Complex ones use SQL.
+
+| Rule | What it does | Example |
+| --- | --- | --- |
+| **Direct** | Copies a source column | `accounts.account_type` |
+| **Fixed** | Puts the same value in every row | `INR` |
+| **SQL** | Everything else: lookups, code translation, masking, calculations | `CAST(transactions.booked_at AS DATE)` |
+| **Key** | Gives each row a number that never changes | |
+
+Two smaller sheets describe the tables. **Targets** says what one row stands for:
+
+![The Targets sheet: dim_account_customer has one row per account, fact_transactions one row per transaction](docs/sheet-targets.png)
+
+**Sources** names the column that records when a row last changed, so that later
+runs can read only what is new:
+
+![The Sources sheet: six source tables, each with its changed-at column](docs/sheet-sources.png)
+
+[Download the example sheet](mapping/banking.xlsx), or start your own from
+[the blank template](mapping/template.xlsx). Both have a Guide sheet that explains
+every column.
+
+### Mistakes are caught before any data moves
+
+DataBridge compares the whole sheet with the source database first, and reports
+every problem with its row number:
+
+```
+$ databridge check
+The mapping sheet has 3 problem(s). No data was changed.
+  Columns, row 5: customer_phone: customers has no column fone. Did you mean phone?
+  Columns, row 8: account_type: accounts has no column acount_type. Did you mean account_type?
+  Columns, row 14: transaction_date: now() can give a different answer on each run, so a repeat run would change the data
+```
+
+The SQL in the sheet can only read. It cannot open files or change tables.
+
+## Try it
+
+You need Python 3.11 or later and a running PostgreSQL.
+
+```bash
+git clone https://github.com/AjayFelix/DataBridge.git
+cd DataBridge
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e .
+
+createdb databridge
+cp .env.example .env                  # edit POSTGRES_DSN if you need a user or password
+
+python scripts/source_db.py create    # an invented bank with 75,000 transactions
+databridge run
+```
+
+Run it again, and nothing happens, because nothing changed. Then move the source on
+by a day, with new, corrected and deleted rows:
+
+```bash
+databridge run
+python scripts/source_db.py next-day
+databridge run
+```
+
+```
+read        26 rows from customers (changed rows only)
+read         4 rows from accounts (changed rows only)
+dim_account_customer: 3 inserted, 31 updated, 0 removed, 7,966 unchanged, 0 rejected
+fact_transactions: 424 inserted, 10 updated, 5 removed, 74,956 unchanged, 5 rejected
+473 rows changed
+```
+
+`databridge` exits with 0 on success, 1 when the sheet or the totals are wrong and 2
+when it cannot run, so a scheduler can act on the result.
+
+### Open the dashboard
+
+```bash
+streamlit run app.py
+```
+
+The **Mapping** page draws the sheet as a bridge. Each cable runs from a source table to
+a target column that it feeds, and its color shows the rule. The cables are worked out from
+the SQL itself, not from the notes in the sheet.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bridge-dark.png">
+  <img alt="The Mapping page: colored cables run from customers, accounts, branches and cards to the ten columns of dim_account_customer" src="docs/bridge-light.png">
+</picture>
+
+The **Run** page shows what the last run changed, and why rows were rejected.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/run-dark.png">
+  <img alt="The Run page: rows inserted, updated, removed, unchanged and rejected for each table, and the reasons for each rejection" src="docs/run-light.png">
+</picture>
+
+The **Explore** page previews the result and answers read-only SQL.
+
+## How it works
 
 ```mermaid
 flowchart LR
-    subgraph Source
-        PG[(PostgreSQL\nOLTP)]
-    end
-
-    subgraph "DataBridge 3-Phase ETL"
-        EX["M1: Extract\n─────────\nPG → Parquet\n(Landing Zone)"]
-        TR["M2: Transform\n─────────\nMapping Sheet Driven\nBuild Star Schema"]
-        LD["M3: Load\n─────────\nStar Schema\n→ DuckDB"]
-    end
-
-    subgraph Target
-        DK[(DuckDB\nOLAP)]
-    end
-
-    subgraph Dashboard
-        ST["Streamlit UI\n─────────\nPipeline Control\nLineage & Analytics\nOLTP vs OLAP Benchmark"]
-    end
-
-    MS[/"Mapping Sheet\n(.xlsx)"/] -.->|Upload / CLI| ST
-    MS -.-> TR
-    PG -->|SQLAlchemy\npsycopg2| EX
-    EX -->|Raw Parquet| TR
-    TR -->|Transformed\nDataFrames| LD
-    LD --> DK
-    DK --> ST
-    PG -.->|live benchmark| ST
+    XL[/Mapping sheet/] --> CK{Check}
+    PG[(PostgreSQL)] --> CK
+    CK -->|no problems| EX[Read<br>changed rows]
+    EX --> BU[Apply<br>the rules]
+    BU --> GO[(Target tables)]
+    BU --> RJ[(Rejected rows)]
 ```
 
----
+| Requirement | How it is met |
+| --- | --- |
+| A repeat run changes nothing | Targets are worked out from the source and the sheet alone, then compared with what is there. Only differences are written. |
+| A failure leaves nothing half done | Rows, keys, rejected rows and the "read up to here" marker are saved in one transaction. |
+| Keys stay the same | Each row keeps the key it was first given, even after a full reload. |
+| A changed lookup reaches every row | Renaming a branch updates all its accounts, although the accounts did not change. |
+| Deleted rows are noticed | A deletion leaves no trace in a changed-at column, so row counts are compared too. If they differ, the table is read again in full. |
+| Money is exact | Amounts stay `DECIMAL` from end to end. A value that would be rounded is rejected. |
+| Nothing goes missing | Loaded and rejected rows must add up to the source, and so must the amounts. If not, nothing is saved. |
 
-## 🗄️ Entity-Relationship Modeling (ERD)
+A row with a missing or invalid value goes to the table `rejected_rows` with the
+reason. The example data has faults on purpose: accounts with an unknown status code,
+and transactions with no type.
 
-DataBridge transforms a highly normalized operational database into an optimized analytical star schema.
+## DataBridge and Pipeshift
 
-### Before ETL: PostgreSQL (OLTP)
-The source data mimics a real-world banking environment spread across 6 normalized tables.
+I built two migration projects that answer different questions.
 
-```mermaid
-erDiagram
-    CUSTOMERS ||--o{ ACCOUNTS : "has"
-    BRANCHES ||--o{ ACCOUNTS : "manages"
-    ACCOUNTS ||--o{ CARDS : "issues"
-    ACCOUNTS ||--o{ TRANSACTIONS : "performs"
-    TRANSACTION_TYPES ||--o{ TRANSACTIONS : "categorizes"
+| | DataBridge | [Pipeshift](https://github.com/AjayFelix/Pipeshift) |
+| --- | --- | --- |
+| Question | How do you migrate without writing new code for each table? | How do you prove a large migration is correct? |
+| Transformation | Written in an Excel mapping sheet | Written in Python and SQL |
+| Loading | Only what changed | Everything, on each run |
+| Bad data | Held back, with a reason for each row | Any difference fails the run |
+| Data | An invented bank, 75,000 transactions | A public dataset, 10.6 million rows |
+| Target | DuckDB | DuckDB or MotherDuck |
 
-    CUSTOMERS {
-        int customer_id PK
-        string full_name
-        string email
-        string phone
-        string state
-        date onboarding_date
-        string kyc_status
-    }
-    
-    BRANCHES {
-        int branch_id PK
-        string branch_name
-        string city
-        string state
-        string country
-    }
+## Limits
 
-    ACCOUNTS {
-        int account_id PK
-        int customer_id FK
-        int branch_id FK
-        string account_type
-        numeric balance
-        string currency
-        string status
-        date opened_date
-    }
+- A row that is changed without updating its changed-at column is missed until the
+  next `databridge run --full`.
+- Rules are worked out for the whole table on each run. Only reading from PostgreSQL
+  is incremental.
+- A target that is taken out of the sheet stays in DuckDB until you drop it.
 
-    CARDS {
-        int card_id PK
-        int account_id FK
-        string card_number
-        string card_type
-        date expiry_date
-        boolean is_active
-    }
-
-    TRANSACTION_TYPES {
-        int type_id PK
-        string type_name
-        string description
-    }
-
-    TRANSACTIONS {
-        int transaction_id PK
-        int account_id FK
-        int type_id FK
-        numeric amount
-        timestamp txn_timestamp
-        string status
-        string reference_id
-    }
-```
-
-### After ETL: DuckDB (OLAP Star Schema)
-The extraction and transformation phase denormalizes the data into a high-performance Star Schema model. Heavy joining occurs once during the ETL phase rather than redundantly at query time.
-
-```mermaid
-erDiagram
-    DIM_ACCOUNT_CUSTOMER ||--o{ FACT_TRANSACTIONS : "filters"
-
-    DIM_ACCOUNT_CUSTOMER {
-        int account_sk PK
-        int account_id
-        int customer_id
-        string customer_name
-        string customer_state
-        string branch_name
-        string account_type
-        boolean has_active_card
-    }
-
-    FACT_TRANSACTIONS {
-        int transaction_id PK
-        int account_sk FK
-        date transaction_date
-        string transaction_type
-        numeric amount
-    }
-```
-
----
-
-## 📂 Project Structure
-
-```
-DataBridge/
-├── src/
-│   ├── __init__.py
-│   ├── config.py         # Centralized configuration & environment vars
-│   ├── extract.py        # Phase 1: PostgreSQL → Parquet
-│   ├── transform.py      # Phase 2: Mapping Sheet ↔ Star Schema transforms
-│   ├── load.py           # Phase 3: Star Schema DataFrames → DuckDB
-│   ├── app.py            # Streamlit dashboard: upload, run, analytics, benchmark
-│   └── pipeline.py       # Orchestrator (Phase 1 → 2 → 3)
-├── tests/
-│   ├── __init__.py
-│   ├── test_transform.py
-│   ├── test_load.py
-│   └── test_pg_connection.py
-├── data/
-│   ├── staging/           # Parquet intermediate files (gitignored)
-│   └── watermarks.json    # High-watermark tracker (gitignored)
-├── .env.example           # Environment variable template
-├── .gitignore
-├── requirements.txt
-└── README.md
-```
-
-## 🚀 Quick Start
+## Tests
 
 ```bash
-# 1. Clone & enter
-git clone <repo-url> && cd DataBridge
-
-# 2. Create virtual environment
-python3 -m venv .venv && source .venv/bin/activate
-
-# 3. Install dependencies
-pip install -r requirements.txt
-
-# 4. Configure environment
-cp .env.example .env
-# → edit .env with your PostgreSQL credentials
-
-# 5. Run the ETL pipeline
-python -m src.pipeline                     # full load
-python -m src.pipeline --incremental       # watermark-based incremental
-python -m src.pipeline --staging           # via Parquet intermediate
-python -m src.pipeline --incremental --staging --mode append
-
-# 6. Launch the dashboard
-streamlit run src/app.py
+pip install -e ".[dev]"
+pytest
 ```
 
-## 🧪 Testing
+The tests create a temporary `databridge_test` database and remove it afterwards. If
+your PostgreSQL needs a login, set
+`DATABRIDGE_TEST_SERVER=postgresql://user:password@localhost:5432`.
 
-```bash
-pytest tests/ -v --cov=src
-```
+All people, phone numbers and amounts in the example are invented. The dashboard uses
+the IBM Plex fonts, included under the [SIL Open Font License](static/fonts/OFL.txt).
 
-## 🧩 Modules
-
-| Module | File | Role |
-|--------|------|------|
-| **M1** | `extract.py` | Connect to PostgreSQL via SQLAlchemy, extract tables → DataFrames. Supports **watermark-based incremental extraction** with HWM tracking. |
-| **M2** | `transform.py` | Clean (dedup, nulls, normalize), mask sensitive data, aggregate |
-| **M3** | `load.py` | Write DataFrames into DuckDB via **Parquet staging** (replace / append). Supports **primary-key deduplication** for safe incremental loads. |
-| **M4** | `app.py` | Streamlit dashboard: table browser, ad-hoc SQL, **OLTP vs OLAP query benchmarker** |
-
-## ⚡ OLTP vs OLAP Query Analysis
-
-The Streamlit dashboard includes a dedicated benchmarker that runs the **same aggregation query** on both PostgreSQL (row-store) and DuckDB (columnar-store) side by side.
-
-Typical findings on analytical workloads:
-
-| Query Type | PostgreSQL | DuckDB | Speedup |
-|------------|-----------|--------|---------|
-| `COUNT(*)` | ~5 ms | ~0.2 ms | **25×** |
-| `GROUP BY` aggregation | ~12 ms | ~0.5 ms | **24×** |
-| Full table scan | ~45 ms | ~3 ms | **15×** |
-
-> **Why?** DuckDB uses a columnar storage engine optimised for analytical (OLAP) queries — it reads only the columns needed and leverages vectorised execution. PostgreSQL's row-store excels at transactional (OLTP) point-lookups but pays a penalty on full-table scans and aggregations.
-
-## 🔌 JDBC vs SQLAlchemy — Real-World Context
-
-In production IBMi/Oracle ETL pipelines, **JDBC** (Java Database Connectivity) is the standard connector. DataBridge uses **SQLAlchemy** — Python's equivalent. Here's how they compare:
-
-| Aspect | JDBC (Java) | SQLAlchemy (Python) |
-|--------|-------------|---------------------|
-| **Language** | Java | Python |
-| **Connection Pooling** | Built-in (`HikariCP`, container-managed) | Built-in (`QueuePool`, configurable) |
-| **Type Mapping** | Java types ↔ SQL types (manual for edge cases) | Automatic via dialect + `automap` |
-| **Batch Handling** | `addBatch()` / `executeBatch()` | `execute(insert(), list_of_dicts)` |
-| **ORM Layer** | JPA / Hibernate (optional) | Core + ORM (optional, decoupled) |
-| **SQL Dialects** | Driver-specific (Oracle JDBC, DB2 JDBC) | Unified API with dialect plugins |
-| **Ecosystem** | Enterprise / Spring Boot | Data science / Pandas / Airflow |
-| **Use in DataBridge** | — | `create_engine()` with `psycopg2` driver |
-
-> **Key insight:** SQLAlchemy's `create_engine()` + `pd.read_sql_table()` pattern achieves the same result as JDBC's `DriverManager.getConnection()` + `ResultSet` iteration — but in far fewer lines of code, with automatic DataFrame conversion for analytics.
-
-## ⚙️ Tech Stack
-
-- **Python 3.x** · **SQLAlchemy** · **psycopg2-binary** · **pandas**
-- **DuckDB** · **PyArrow** · **Streamlit** · **python-dotenv** · **pytest**
-
-## 📄 License
+## License
 
 MIT

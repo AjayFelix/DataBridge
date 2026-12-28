@@ -1,0 +1,53 @@
+[server]
+enableStaticServing = true
+
+[client]
+toolbarMode = "viewer"
+
+[theme]
+font = "IBM Plex Sans, sans-serif"
+headingFont = "IBM Plex Sans Condensed, IBM Plex Sans, sans-serif"
+codeFont = "IBM Plex Mono, monospace"
+headingFontWeights = [600, 600, 600]
+headingFontSizes = ["3.25rem", "1.75rem", "1.375rem"]
+baseRadius = "3px"
+showWidgetBorder = true
+
+[theme.light]
+primaryColor = "#0c1320"
+backgroundColor = "#f6f8fa"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#0c1320"
+borderColor = "#cfd6df"
+
+[theme.dark]
+primaryColor = "#4a6a8c"
+backgroundColor = "#0b1018"
+secondaryBackgroundColor = "#151c27"
+textColor = "#f3f6fa"
+borderColor = "#2b3646"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/ibm-plex-sans-400.woff2"
+weight = 400
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/ibm-plex-sans-600.woff2"
+weight = 600
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans Condensed"
+url = "app/static/fonts/ibm-plex-sans-condensed-500.woff2"
+weight = 500
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans Condensed"
+url = "app/static/fonts/ibm-plex-sans-condensed-600.woff2"
+weight = 600
+
+[[theme.fontFaces]]
+family = "IBM Plex Mono"
+url = "app/static/fonts/ibm-plex-mono-400.woff2"
+weight = 400

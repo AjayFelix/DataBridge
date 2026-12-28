@@ -1,0 +1,31 @@
+/* The mapping view: where a value comes from, the rule it passes through, where it lands. */
+.stMainBlockContainer { max-width: 66rem; padding-top: 6rem; }
+.lead { font-size: 1.125rem; color: var(--muted); max-width: 64ch; margin: -.5rem 0 .5rem; }
+
+.map { width: 100%; border-collapse: collapse; color: var(--ink); line-height: 1.4; margin: 0 0 1rem; }
+.map th, .map td { border: 0; border-top: 1px solid var(--line); padding: .7rem 0; text-align: left; vertical-align: top; font-weight: 400; }
+.map thead th { border-top: 0; color: var(--muted); padding-bottom: .4rem; }
+.map .from { width: 27%; padding-right: 1rem; }
+.map .rule { width: 46%; padding-right: 1.5rem; }
+.map b { font-weight: 600; }
+.map small { display: block; color: var(--muted); font-size: .875rem; }
+.map .kind { display: inline-block; min-width: 3.6rem; padding: .05rem .5rem; border-radius: 3px; font-weight: 600;
+  text-align: center; background: var(--tint); color: var(--on-tint); }
+.map .key { --tint: var(--key); } .map .direct { --tint: var(--direct); }
+.map .fixed { --tint: var(--fixed); } .map .sql { --tint: var(--sql); }
+.map code { background: none; color: inherit; font: .8125rem/1.55 "IBM Plex Mono", monospace; padding: 0; }
+.map pre { margin: .5rem 0 0; padding: 0; background: none; border: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.tally { width: 100%; border-collapse: collapse; color: var(--ink); margin: 0 0 1rem; }
+.tally th, .tally td { border: 0; border-top: 1px solid var(--line); padding: .7rem 0; font-weight: 400; text-align: right; }
+.tally thead th { border-top: 0; color: var(--muted); }
+.tally th:first-child { text-align: left; }
+.tally td { font: 500 1.375rem "IBM Plex Sans Condensed", sans-serif; font-variant-numeric: tabular-nums; }
+.tally .zero { color: var(--faint); }
+.tally .bad { color: var(--alert); }
+
+@media (max-width: 640px) {
+  .map .from { width: 30%; } .map .rule { width: 40%; padding-right: .75rem; }
+  .map { font-size: .875rem; } .map code { font-size: .6875rem; }
+  .tally td { font-size: 1.0625rem; } .tally { font-size: .8125rem; }
+}
